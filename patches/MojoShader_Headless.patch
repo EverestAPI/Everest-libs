@@ -1,4 +1,4 @@
-From 8292f5ad1add3ae6647f7cf7fa75ff9878cff203 Mon Sep 17 00:00:00 2001
+From a540aef0f511bfdfc7a9e5e49018b52b7535670d Mon Sep 17 00:00:00 2001
 From: psyGamer <psygamer21@gmail.com>
 Date: Sat, 4 Jan 2025 11:13:37 +0100
 Subject: [PATCH] Add minimal headless shader parsing backend
@@ -12,23 +12,23 @@ Subject: [PATCH] Add minimal headless shader parsing backend
  create mode 100644 mojoshader_headless.c
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 8c17d9d..0ded468 100644
+index 2885447..565810f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -175,6 +175,7 @@ ADD_LIBRARY(mojoshader
-     mojoshader_metal.c
+@@ -160,6 +160,7 @@ ADD_LIBRARY(mojoshader
+     mojoshader_opengl.c
      mojoshader_d3d11.c
-     mojoshader_vulkan.c
+     mojoshader_sdlgpu.c
 +    mojoshader_headless.c
      profiles/mojoshader_profile_arb1.c
      profiles/mojoshader_profile_bytecode.c
      profiles/mojoshader_profile_d3d.c
 diff --git a/mojoshader.h b/mojoshader.h
-index 13f945f..2365880 100644
+index 5a89569..1fb5da3 100644
 --- a/mojoshader.h
 +++ b/mojoshader.h
-@@ -4088,6 +4088,74 @@ DECLSPEC void MOJOSHADER_d3d11DeleteShader(MOJOSHADER_d3d11Context *context,
- DECLSPEC void MOJOSHADER_d3d11DestroyContext(MOJOSHADER_d3d11Context *context);
+@@ -2276,6 +2276,74 @@ DECLSPEC void MOJOSHADER_sdlGetShaders(MOJOSHADER_sdlContext *ctx,
+ DECLSPEC unsigned int MOJOSHADER_sdlGetSamplerSlots(MOJOSHADER_sdlShaderData *shader);
  
  
 +/* Headless interface... */
@@ -100,8 +100,8 @@ index 13f945f..2365880 100644
 +
 +
  /* Effects interface... */
- #include "mojoshader_effects.h"
  
+ #ifdef MOJOSHADER_EFFECT_SUPPORT
 diff --git a/mojoshader_headless.c b/mojoshader_headless.c
 new file mode 100644
 index 0000000..5cb26fe
@@ -274,10 +274,10 @@ index 0000000..5cb26fe
 +} // MOJOSHADER_headlessGetShaderParseData
 \ No newline at end of file
 diff --git a/mojoshader_internal.h b/mojoshader_internal.h
-index d4dfe6d..10fd18c 100644
+index c60dbec..7c88874 100644
 --- a/mojoshader_internal.h
 +++ b/mojoshader_internal.h
-@@ -316,6 +316,10 @@ static inline int Min(const int a, const int b)
+@@ -334,6 +334,10 @@ static inline int Min(const int a, const int b)
  {
      return ((a < b) ? a : b);
  } // Min
@@ -289,5 +289,5 @@ index d4dfe6d..10fd18c 100644
  
  // Hashtables...
 -- 
-2.47.0
+2.56.1
 
