@@ -19,389 +19,272 @@ env:
   BUILD_TYPE: Release
 
 jobs:
-  build-fnalibs:
+  build-native:
     strategy:
       matrix:
         include:
-          - name: Windows x86
+          - name: Windows x86_64
             os: windows-latest
             platform: windows
-            msys2_system: mingw32
-            msys2_env: i686
-            cmake_flags: --verbose --parallel
-
-          - name: Windows x64
-            os: windows-latest
-            platform: windows
-            msys2_system: mingw64
-            msys2_env: x86_64
-            cmake_flags: --verbose --parallel
-
-          - name: Linux x64
-            os: ubuntu-latest
-            platform: linux
-            container: debian:buster # Required for GLIBC v2.28
+            architecture: x86_64
             cmake_flags:
 
-          - name: macOS x64
-            os: macos-15-intel
+          - name: Linux x86_64
+            os: ubuntu-latest
+            platform: linux
+            architecture: x86_64
+            container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+            cmake_flags:
+
+          - name: Linux ARM64
+            os: ubuntu-24.04-arm
+            platform: linux
+            architecture: arm64
+            container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk/arm64:latest
+            cmake_flags:
+
+          - name: macOS Universal
+            os: macos-latest
             platform: macos
-            cmake_flags: --verbose --parallel
+            architecture: universal
+            cmake_flags: -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
-    name: FNAlibs (${{ matrix.name }})
+    name: Native Libraries (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-
-    env:
-      MACOSX_DEPLOYMENT_TARGET: 10.12
+    container: ${{ matrix.container }}     
 
     defaults:
       run:
         shell: sh
 
     steps:
-    - name: Install Git and cURL (Linux)
-      if: ${{ matrix.platform == 'linux' }}
-      run: |
-        # Debian buster is now EOL, need to set APT to use the package archive.
-        sed -i s/deb.debian.org/archive.debian.org/g /etc/apt/sources.list
-        apt-get update
-        apt-get install -y git curl ca-certificates
-
-    - name: Checkout repository (Windows & macOS)
-      uses: actions/checkout@v4
-      if: ${{ matrix.platform != 'linux' }}
+    - name: Checkout repository
+      uses: actions/checkout@v7
       with:
-        sparse-checkout: |
-          source
-          patches
         submodules: recursive
 
-    # Need to use CLI since checkout action doesn't like that Git was installed manually
-    - name: Checkout repository (Linux)
-      if: ${{ matrix.platform == 'linux' }}
-      run: |
-        git config --global --add safe.directory /__w/${{ github.event.repository.name }}/${{ github.event.repository.name }}
-
-        git init
-        git remote add origin https://github.com/${{ github.repository }}.git
-        git config core.sparseCheckout true
-
-        echo "source" >> .git/info/sparse-checkout
-        echo "patches" >> .git/info/sparse-checkout
-
-        git fetch --depth=1 origin ${{ github.ref }}
-        git checkout FETCH_HEAD
-
-        git submodule update --init --recursive
-
     # Setup
-    - name: Set up MSVC (Windows)
-      uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.platform == 'windows' }}
-      with:
-        arch: ${{ matrix.msys2_env == 'x86_64' && 'x64' || 'x86' }}
-
-    - name: Setup CMake (Windows)
-      uses: jwlawson/actions-setup-cmake@master
-      if: ${{ matrix.platform == 'windows' }}
-
-    - name: Set up Ninja (Windows)
-      uses: turtlesec-no/get-ninja@main
-      if: ${{ matrix.platform == 'windows' }}
-
-    - name: Set up NASM (Windows)
-      uses: ilammy/setup-nasm@v1
-      if: ${{ matrix.platform == 'windows' }}
-    
-    - name: Set up MSYS2 (Windows)
+    - name: Setup MSYS2 (Windows)
       uses: msys2/setup-msys2@v2
       if: ${{ matrix.platform == 'windows' }}
       with:
-        msystem: ${{ matrix.msys2_system }}
+        msystem: ucrt64
         install: >-
-          mingw-w64-${{ matrix.msys2_env }}-cc
-          mingw-w64-${{ matrix.msys2_env }}-make
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-make
 
-    - name: Install dependencies (macOS)
-      if: ${{ matrix.platform == 'macos' }}
+    - name: Create install prefix
       run: |
-        # SDL2 dependencies
-        brew install ninja
+        mkdir -p prefix
+        echo "PREFIX=$(pwd)/prefix" >> $GITHUB_ENV
 
-    - name: Install dependencies (Linux)
-      if: ${{ matrix.platform == 'linux' }}
-      run: |
-        # SDL2 dependencies (https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md)
-        apt-get install -y build-essential make \
-            pkg-config cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev \
-            libaudio-dev libjack-dev libsndio-dev libx11-dev libxext-dev \
-            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
-            libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
-            libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev
-
-        # Setup Debian Bullseye PPA for newer CMake and Wayland version
-        echo "deb http://deb.debian.org/debian bullseye main" >> /etc/apt/sources.list
-        echo "deb http://security.debian.org/debian-security bullseye-security main" >> /etc/apt/sources.list
-        echo "deb http://archive.debian.org/debian bullseye-backports main" >> /etc/apt/sources.list
-        cat <<EOF > /etc/apt/preferences.d/bullseye
-        Package: *
-        Pin: release n=bullseye
-        Pin-Priority: 100
-        EOF
-
-        apt-get update
-        apt-get install -y -t bullseye cmake libwayland-dev libdecor-0-dev
-
-
-    # SDL2
-    - name: Configure SDL2
-      working-directory: source/SDL2
-      run: |
-        cmake -B build -G Ninja \
-          -DSDL_VENDOR_INFO="GitHub Workflow" \
-          -DSDL_CMAKE_DEBUG_POSTFIX="" \
-          -DSDL_FORCE_STATIC_VCRT=ON \
-          -DCMAKE_INSTALL_PREFIX=cmake_prefix \
-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
-
-    - name: Build SDL2
-      working-directory: source/SDL2
-      run: cmake --build build --config ${{ env.BUILD_TYPE }} ${{ matrix.cmake_flags }}
-
-    - name: Install SDL2
-      working-directory: source/SDL2
-      run: |
-        set -eu
-        cmake --install build --config ${{ env.BUILD_TYPE }}
-        echo "SDL2_DIR=$(pwd)/cmake_prefix" >> $GITHUB_ENV
-
-    - name: Export SDL2 library path (Windows)
-      if: ${{ matrix.platform == 'windows' }}
-      run: echo "SDL2_LIB=${{ env.SDL2_DIR }}/lib/SDL2.lib" >> $GITHUB_ENV
-      
-    - name: Export SDL2 library path (macOS)
-      if: ${{ matrix.platform == 'macos' }}
-      run: echo "SDL2_LIB=${{ env.SDL2_DIR }}/lib/libSDL2-2.0.dylib" >> $GITHUB_ENV
-      
-    - name: Export SDL2 library path (Linux)
-      if: ${{ matrix.platform == 'linux' }}
-      run: echo "SDL2_LIB=${{ env.SDL2_DIR }}/lib/libSDL2-2.0.so" >> $GITHUB_ENV
-
-    # FNA3D  
-    - name: Patch FNA3D + MojoShader
-      working-directory: source/FNA/lib/FNA3D
+    - name: Setup Git identity
       run: |
         # Required for applying patches
         git config --global user.name github-actions
         git config --global user.email github-actions@github.com
-        
-        git am ../../../../patches/FNA3D_ExclusiveFullscreen.patch
-        git am ../../../../patches/FNA3D_Headless.patch
 
-        if [ "x${{ runner.os }}" = "xWindows" ]; then
-          # Update CMake to use CMAKE_MSVC_RUNTIME_LIBRARY
-          sed -i 's/cmake_minimum_required.*/cmake_minimum_required(VERSION 3.16)/' CMakeLists.txt
-        fi
-
-        cd MojoShader
-        git am ../../../../../patches/MojoShader_Headless.patch
-        cd ..
-
-    - name: Configure FNA3D
-      working-directory: source/FNA/lib/FNA3D
+    # SDL3
+    - name: Build SDL3
+      working-directory: source/SDL3
       run: |
         cmake -B build -G Ninja \
-          -DSDL_PTHREADS=OFF \
-          -DSDL2_INCLUDE_DIRS=${{ env.SDL2_DIR }}/include/SDL2 \
-          -DSDL2_LIBRARIES=${{ env.SDL2_LIB }} \
-          -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>" \
+          -DSDL_VENDOR_INFO="GitHub Workflow" \
+          -DSDL_CMAKE_DEBUG_POSTFIX="" \
+          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }} \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 # Workaround to avoid upgrading the submodule for now
+          ${{ matrix.cmake_flags }}
+
+        cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
+        cmake --install build --config ${{ env.BUILD_TYPE }}
+
+        echo "SDL3_DIR=$(pwd)/build" >> $GITHUB_ENV
+
+    # FNA3D  
+    - name: Patch FNA3D
+      working-directory: source/FNA3D
+      run: |
+        git am ../../patches/FNA3D_ExclusiveFullscreen.patch
+        git am ../../patches/FNA3D_Headless.patch
+
+        if [ "x${{ runner.os }}" = "xmacOS" ]; then
+          # Prevent our deployment target from being overwritten
+          # This is vital, because SDL3 requires >= 10.12
+          sed -i'' -e 's/\tset(CMAKE_OSX_DEPLOYMENT_TARGET 10.9)//' CMakeLists.txt
+        fi
+
+    - name: Patch MojoShader
+      working-directory: source/FNA3D/MojoShader
+      run: |
+        git am ../../../patches/MojoShader_Headless.patch
 
     - name: Build FNA3D
-      working-directory: source/FNA/lib/FNA3D
-      run: cmake --build build --config ${{ env.BUILD_TYPE }} ${{ matrix.cmake_flags }}
+      working-directory: source/FNA3D
+      run: |
+        cmake -B build -G Ninja \
+          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }} \
+          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+          -DSDL3_DIR=${{ env.SDL3_DIR }} \
+          ${{ matrix.cmake_flags }}
+
+        cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
+        cmake --install build --config ${{ env.BUILD_TYPE }}
 
     # FAudio
     - name: Patch FAudio
-      working-directory: source/FNA/lib/FAudio
+      working-directory: source/FAudio
       run: |
-        if [ "x${{ runner.os }}" = "xWindows" ]; then
-          # Update CMake to use CMAKE_MSVC_RUNTIME_LIBRARY
-          sed -i 's/cmake_minimum_required.*/cmake_minimum_required(VERSION 3.16)/' CMakeLists.txt
+        if [ "x${{ runner.os }}" = "xmacOS" ]; then
+          # Prevent our deployment target from being overwritten
+          # This is vital, because SDL3 requires >= 10.12
+          sed -i'' -e 's/\tset(CMAKE_OSX_DEPLOYMENT_TARGET 10.9)//' CMakeLists.txt
         fi
-
-    - name: Configure FAudio
-      working-directory: source/FNA/lib/FAudio
+    - name: Build FAudio
+      working-directory: source/FAudio
       run: |
         cmake -B build -G Ninja \
-          -DSDL_PTHREADS=OFF \
-          -DSDL2_INCLUDE_DIRS=${{ env.SDL2_DIR }}/include/SDL2 \
-          -DSDL2_LIBRARIES=${{ env.SDL2_LIB }} \
-          -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>" \
+          -DCMAKE_INSTALL_PREFIX=${{ env.PREFIX }} \
           -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 # Workaround to avoid upgrading the submodule for now
-      
-    - name: Build FAudio
-      working-directory: source/FNA/lib/FAudio
-      run: cmake --build build --config ${{ env.BUILD_TYPE }} ${{ matrix.cmake_flags }}
+          -DSDL3_DIR=${{ env.SDL3_DIR }} \
+          ${{ matrix.cmake_flags }}
 
-    # Theorafile
-    - name: Build Theorafile (Windows)
-      if: ${{ matrix.platform == 'windows' }}
-      working-directory: source/FNA/lib/Theorafile
-      shell: msys2 {0}
-      run: mingw32-make
+        cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
+        cmake --install build --config ${{ env.BUILD_TYPE }}
       
-    - name: Build Theorafile (macOS & Linux)
-      if: ${{ matrix.platform != 'windows' }}
-      working-directory: source/FNA/lib/Theorafile
+    # Theorafile
+    - name: Build Theorafile (Windows & Linux)
+      if: ${{ matrix.platform != 'macos' }}
+      working-directory: source/Theorafile
       run: make
 
-    # MoltenVK
-    - name: Build MoltenVK (macOS)
+    - name: Build Theorafile (macOS x86_64)
       if: ${{ matrix.platform == 'macos' }}
-      working-directory: source/MoltenVK
+      working-directory: source/Theorafile
       run: |
-        ./fetchDependencies --macos -v
-        make macos
+        CC="cc -arch x86_64" make
+        mv libtheorafile.dylib libtheorafile_x64.dylib
 
-    - name: Build Vulkan Loader (macOS)
+    - name: Build Theorafile (macOS ARM64)
       if: ${{ matrix.platform == 'macos' }}
-      working-directory: source/Vulkan-Loader
+      working-directory: source/Theorafile
       run: |
-        mkdir -p build
-        cd build
+        CC="cc -arch arm64" make
+        mv libtheorafile.dylib libtheorafile_arm64.dylib
 
-        cmake .. \
-          -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
-          -DUPDATE_DEPS=ON \
-          -DVULKAN_HEADERS_INSTALL_DIR="$PWD/../../Vulkan-Headers" \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
-
-        make
-
-    # To downgrade Celeste builds that target sdl3 to sdl2, on linux specifically, we need to replace libfmod_SDL.so, since it targets SDL3
-    - name: Build FMOD_SDL (linux)
-      if: ${{ matrix.platform == 'linux' }}
-      working-directory: source/FMOD_SDL_BUILD_DEPS
-      run: |
-        make -e SDL2_PREFIX=${{ env.SDL2_DIR }}
-
-
-    # FNA (Only built on Linux, due to being platform agnostic)
-    - uses: actions/setup-dotnet@v4
-      if: ${{ matrix.platform == 'linux' }}
-      with:
-        dotnet-version: '8'
-
-    - name: Build FNA
-      if: ${{ matrix.platform == 'linux' }}
-      working-directory: source/FNA
-      run: dotnet build -c ${{ env.BUILD_TYPE }} FNA.NetFramework.csproj
+    - name: Merge Theorafile (macOS Universal)
+      if: ${{ matrix.platform == 'macos' }}
+      working-directory: source/Theorafile
+      run: lipo -create -output libtheorafile.dylib libtheorafile_x64.dylib libtheorafile_arm64.dylib
 
     # Upload
     - name: Copy binaries (Windows)
       if: ${{ matrix.platform == 'windows' }}
       run: |
-        cp ${{ env.SDL2_DIR }}/bin/SDL2.dll SDL2.dll
-        cp source/FNA/lib/FAudio/build/FAudio.dll FAudio.dll
-        cp source/FNA/lib/FNA3D/build/FNA3D.dll FNA3D.dll
-        cp source/FNA/lib/Theorafile/libtheorafile.dll libtheorafile.dll
-
-    - name: Copy binaries (macOS)
-      if: ${{ matrix.platform == 'macos' }}
-      run: |
-        cp ${{ env.SDL2_DIR }}/lib/libSDL2-2.0.0.dylib libSDL2-2.0.0.dylib
-        cp source/FNA/lib/FAudio/build/libFAudio.0.dylib libFAudio.0.dylib
-        cp source/FNA/lib/FNA3D/build/libFNA3D.0.dylib libFNA3D.0.dylib
-        cp source/FNA/lib/Theorafile/libtheorafile.dylib libtheorafile.dylib
-        cp source/MoltenVK/Package/Release/MoltenVK/dylib/macOS/libMoltenVK.dylib libMoltenVK.dylib
-        cp source/Vulkan-Loader/build/loader/libvulkan.1.dylib libvulkan.1.dylib
+        cp ${{ env.PREFIX }}/bin/SDL3.dll .
+        cp ${{ env.PREFIX }}/bin/FNA3D.dll .
+        cp ${{ env.PREFIX }}/bin/FAudio.dll .
+        cp source/Theorafile/libtheorafile.dll .
 
     - name: Copy binaries (Linux)
       if: ${{ matrix.platform == 'linux' }}
       run: |
-        cp source/FNA/bin/${{ env.BUILD_TYPE }}/net4.0/FNA.dll FNA.dll
-        cp source/FNA/bin/${{ env.BUILD_TYPE }}/net4.0/FNA.pdb FNA.pdb
-        cp ${{ env.SDL2_DIR }}/lib/libSDL2-2.0.so.0 libSDL2-2.0.so.0
-        cp source/FNA/lib/FAudio/build/libFAudio.so.0 libFAudio.so.0
-        cp source/FNA/lib/FNA3D/build/libFNA3D.so.0 libFNA3D.so.0
-        cp source/FNA/lib/Theorafile/libtheorafile.so libtheorafile.so
-        cp source/FMOD_SDL_BUILD_DEPS/libfmod_SDL.so libfmod_SDL.so
+        cp ${{ env.PREFIX }}/lib/libSDL3.so.0 .
+        cp ${{ env.PREFIX }}/lib/libFNA3D.so.0 .
+        cp ${{ env.PREFIX }}/lib/libFAudio.so.0 .
+        cp source/Theorafile/libtheorafile.so .
+
+    - name: Copy binaries (macOS)
+      if: ${{ matrix.platform == 'macos' }}
+      run: |
+        cp ${{ env.PREFIX }}/lib/libSDL3.0.dylib .
+        cp ${{ env.PREFIX }}/lib/libFNA3D.0.dylib .
+        cp ${{ env.PREFIX }}/lib/libFAudio.0.dylib .
+        cp source/Theorafile/libtheorafile.dylib .
 
     - name: Upload Artifacts (Windows)
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       if: ${{ matrix.platform == 'windows' }}
       with:
-        name: fnalibs-windows-${{ matrix.msys2_env }}
+        name: native-windows-${{ matrix.architecture }}
         path: |
-          SDL2.dll
-          FAudio.dll
+          SDL3.dll
           FNA3D.dll
+          FAudio.dll
           libtheorafile.dll
 
-    - name: Upload Artifacts (macOS)
-      uses: actions/upload-artifact@v4
-      if: ${{ matrix.platform == 'macos' }}
-      with:
-        name: fnalibs-macos-x86_64
-        path: |
-          libSDL2-2.0.0.dylib
-          libFAudio.0.dylib
-          libFNA3D.0.dylib
-          libtheorafile.dylib
-          libMoltenVK.dylib
-          libvulkan.1.dylib
-
     - name: Upload Artifacts (Linux)
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       if: ${{ matrix.platform == 'linux' }}
       with:
-        name: fnalibs-linux-x86_64
+        name: native-linux-${{ matrix.architecture }}
         path: |
-          FNA.dll
-          FNA.pdb
-          libSDL2-2.0.so.0
-          libFAudio.so.0
+          libSDL3.so.0
           libFNA3D.so.0
+          libFAudio.so.0
           libtheorafile.so
-          libfmod_SDL.so
+
+    - name: Upload Artifacts (macOS)
+      uses: actions/upload-artifact@v7
+      if: ${{ matrix.platform == 'macos' }}
+      with:
+        name: native-macos-${{ matrix.architecture }}
+        path: |
+          libSDL3.0.dylib
+          libFNA3D.0.dylib
+          libFAudio.0.dylib
+          libtheorafile.dylib
+
 
   build-piton:
     strategy:
       matrix:
         include:
-          - name: Windows x86
+          - name: Windows x86_64
             os: windows-latest
-            toolchain: 1.77.0-x86_64-pc-windows-msvc # Last version to support Windows 7
-            target: i686-pc-windows-msvc
-            ui: gui
-            lib_name: piton-gui-win_x86.exe
-
-          - name: Windows x64
-            os: windows-latest
+            platform: windows
+            architecture: x86_64
             toolchain: 1.77.0-x86_64-pc-windows-msvc # Last version to support Windows 7
             target: x86_64-pc-windows-msvc
             ui: gui
             lib_name: piton-gui-win_x64.exe
 
-          - name: Linux x64
+          - name: Linux x86_64
             os: ubuntu-latest
+            platform: linux
+            architecture: x86_64
             toolchain: 1.86.0-x86_64-unknown-linux-gnu
             target: x86_64-unknown-linux-gnu
             ui: none
             lib_name: piton-linux_x64
-            container: quay.io/pypa/manylinux_2_28_x86_64 # See https://kobzol.github.io/rust/ci/2021/05/07/building-rust-binaries-in-ci-that-work-with-older-glibc.html
+            container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
 
-          - name: macOS x64
-            os: macos-15-intel
+          - name: Linux ARM64
+            os: ubuntu-24.04-arm
+            platform: linux
+            architecture: arm64
+            toolchain: 1.86.0-aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-gnu
+            ui: none
+            lib_name: piton-linux_arm64
+            container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk/arm64:latest
+
+          - name: macOS x86_64
+            os: macos-latest
+            platform: macos
+            architecture: x86_64
             toolchain: 1.86.0-x86_64-apple-darwin
             target: x86_64-apple-darwin
             ui: gui
             lib_name: piton-gui-macos_x64
+
+          - name: macOS ARM64
+            os: macos-latest
+            platform: macos
+            architecture: arm64
+            toolchain: 1.86.0-aarch64-apple-darwin
+            target: aarch64-apple-darwin
+            ui: gui
+            lib_name: piton-gui-macos_arm64
 
 
     name: Piton (${{ matrix.name }})
@@ -410,12 +293,11 @@ jobs:
 
     env:
       CARGO_TERM_COLOR: always
-      MACOSX_DEPLOYMENT_TARGET: 10.12
+      MACOSX_DEPLOYMENT_TARGET: 11.0
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
-        sparse-checkout: source/Piton
         submodules: true
 
     - name: Setup environment variables
@@ -436,58 +318,39 @@ jobs:
       run: mv target/${{ matrix.target }}/release/${{ startsWith(matrix.os, 'windows') && 'piton.exe' || 'piton' }} ${{ matrix.lib_name }}
   
     - name: Upload Piton binaries
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
-        name: piton-apphosts-${{ matrix.target }}
+        name: piton-${{ matrix.platform }}-${{ matrix.architecture }}
         path: source/Piton/apphost/${{ matrix.lib_name }}
-
-  build-steamworks-net:
-    name: Steamworks.NET
-    runs-on: ubuntu-latest
-
-    steps:
-    - uses: actions/checkout@v3
-      with:
-        sparse-checkout: source/Steamworks.NET
-        submodules: true
-
-    - uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: '8'
-
-    - name: Build Steamworks.NET
-      working-directory: source/Steamworks.NET/Standalone
-      run: dotnet build -t:BatchBuild Steamworks.NET.Standard.sln
-
-    - name: Upload Steamworks.NET binaries
-      uses: actions/upload-artifact@v4
-      with:
-        name: steamworks-net
-        path: source/Steamworks.NET/Standalone/bin/x*
 
 
   generate-lib-ext:
     name: Generate lib-ext
     runs-on: ubuntu-latest
-    needs: [build-fnalibs, build-piton, build-steamworks-net]
+    needs: [build-native, build-piton]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: true
 
+      # Required for llvm-lipo
+      - name: Install LLVM
+        run: sudo apt-get install -y llvm
+      
       - name: Setup file structure
         run: |
           rm -rf ../lib-ext ../binaries
           mkdir ../lib-ext ../binaries
 
       - name: Merge Piton apphosts
-        uses: actions/upload-artifact/merge@v4
+        uses: actions/upload-artifact/merge@v7
         with:
-          name: piton-apphosts
-          pattern: piton-apphosts-*
+          name: piton
+          pattern: piton-*
   
-      - uses: actions/download-artifact@v4
+      - name: Download artifacts
+        uses: actions/download-artifact@v7
         with:
           path: ../binaries
           
@@ -502,84 +365,38 @@ jobs:
       - name: Setup lib-ext
         run: |
           ### Directory structure
-          mkdir -p ../lib-ext/lib-vanilla
-          mkdir -p ../lib-ext/lib-vanilla/osx
-          mkdir -p ../lib-ext/lib-vanilla/lib
-          mkdir -p ../lib-ext/lib-vanilla/lib64
-
-          mkdir -p ../lib-ext/lib64-win-x86
-          mkdir -p ../lib-ext/lib64-win-x64
-          mkdir -p ../lib-ext/lib64-osx
-          mkdir -p ../lib-ext/lib64-linux
+          mkdir -p ../lib-ext/lib-win-x64
+          mkdir -p ../lib-ext/lib-linux-x64
+          mkdir -p ../lib-ext/lib-linux-aarch64
+          mkdir -p ../lib-ext/lib-osx
 
           ### Vendored files
           cp README_lib-ext.md ../lib-ext/README.md
           cp source/SDL_GameControllerDB/gamecontrollerdb.txt ../lib-ext
-
-          # Windows x86
-          cp source/Steamworks.NET/com.rlabrecque.steamworks.net/Plugins/steam_api.dll ../lib-ext/lib64-win-x86
-
-          # Windows x64
-          cp source/Steamworks.NET/com.rlabrecque.steamworks.net/Plugins/steam_api64.dll ../lib-ext/lib64-win-x64
-          cp binaries/fmod/windows-x64/fmod64.dll ../lib-ext/lib64-win-x64
-          cp binaries/fmod/windows-x64/fmodstudio64.dll ../lib-ext/lib64-win-x64
-
-          # OSX
-          cp source/Steamworks.NET/com.rlabrecque.steamworks.net/Plugins/steam_api.bundle/Contents/MacOS/libsteam_api.dylib ../lib-ext/lib64-osx
-
-          # Linux x64
-          cp source/Steamworks.NET/com.rlabrecque.steamworks.net/Plugins/libsteam_api.so ../lib-ext/lib64-linux
-
-          # Piton
           cp piton-runtime.yaml ../lib-ext/piton-runtime.yaml
 
           pushd ../lib-ext
           
-          ### Vanilla overrides
-          cp ../binaries/fnalibs-linux-x86_64/FNA.dll lib-vanilla
-          cp ../binaries/fnalibs-linux-x86_64/FNA.pdb lib-vanilla
-
-          # Windows x86
-          cp ../binaries/fnalibs-windows-i686/FNA3D.dll lib-vanilla
-          cp ../binaries/fnalibs-windows-i686/FAudio.dll lib-vanilla
-          cp ../binaries/fnalibs-windows-i686/SDL2.dll lib-vanilla
-          cp ../binaries/fnalibs-windows-i686/libtheorafile.dll lib-vanilla
-
-          # macOS x64
-          cp ../binaries/fnalibs-macos-x86_64/libFNA3D.0.dylib lib-vanilla/osx
-          cp ../binaries/fnalibs-macos-x86_64/libFAudio.0.dylib lib-vanilla/osx
-          cp ../binaries/fnalibs-macos-x86_64/libSDL2-2.0.0.dylib lib-vanilla/osx
-          cp ../binaries/fnalibs-macos-x86_64/libtheorafile.dylib lib-vanilla/osx
-          cp ../binaries/fnalibs-macos-x86_64/libMoltenVK.dylib lib-vanilla/osx
-          cp ../binaries/fnalibs-macos-x86_64/libvulkan.1.dylib lib-vanilla/osx
-
-          # Linux x64
-          cp ../binaries/fnalibs-linux-x86_64/libSDL2-2.0.so.0 lib-vanilla/lib64
-          cp ../binaries/fnalibs-linux-x86_64/libFAudio.so.0 lib-vanilla/lib64
-          cp ../binaries/fnalibs-linux-x86_64/libFNA3D.so.0 lib-vanilla/lib64
-          cp ../binaries/fnalibs-linux-x86_64/libtheorafile.so lib-vanilla/lib64
-
           ### Everest Libraries
-          mv ../binaries/fnalibs-linux-x86_64/FNA.dll .
-          mv ../binaries/fnalibs-linux-x86_64/FNA.pdb .
+          mv ../binaries/native-windows-x86_64/*  lib-win-x64
+          mv ../binaries/native-linux-x86_64/*    lib-linux-x64
+          mv ../binaries/native-linux-arm64/*     lib-linux-aarch64
+          mv ../binaries/native-macos-universal/* lib-osx
 
-          mv ../binaries/fnalibs-windows-i686/* lib64-win-x86
-          mv ../binaries/fnalibs-windows-x86_64/* lib64-win-x64
-          mv ../binaries/fnalibs-macos-x86_64/* lib64-osx
-          mv ../binaries/fnalibs-linux-x86_64/* lib64-linux
-
-          cp ../binaries/discord_game_sdk/lib/x86/discord_game_sdk.dll lib64-win-x86
-          cp ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.dll lib64-win-x64
-          cp ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.dylib lib64-osx/libdiscord_game_sdk.dylib
-          cp ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.so lib64-linux/libdiscord_game_sdk.so
-
-          cp ../binaries/steamworks-net/x86/Windows/netstandard2.1/Steamworks.NET.dll lib64-win-x86
-          cp ../binaries/steamworks-net/x64/Windows/netstandard2.1/Steamworks.NET.dll lib64-win-x64
-          cp ../binaries/steamworks-net/x64/OSX-Linux/netstandard2.1/Steamworks.NET.dll lib64-osx
-          cp ../binaries/steamworks-net/x64/OSX-Linux/netstandard2.1/Steamworks.NET.dll lib64-linux
+          cp ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.dll lib-win-x64/discord_game_sdk.dll
+          cp ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.so  lib-linux-x64/libdiscord_game_sdk.so
+          # lib-linux-aarch64 is not supported by the Discord Game SDK
+          llvm-lipo -create -output lib-osx/libdiscord_game_sdk.dylib \
+            ../binaries/discord_game_sdk/lib/x86_64/discord_game_sdk.dylib \
+            ../binaries/discord_game_sdk/lib/aarch64/discord_game_sdk.dylib
 
           ### Piton
-          mv ../binaries/piton-apphosts piton
+          mv ../binaries/piton piton
+          llvm-lipo -create -output piton/piton-gui-macos \
+            piton/piton-gui-macos_x64 \
+            piton/piton-gui-macos_arm64
+          rm piton/piton-gui-macos_x64 piton/piton-gui-macos_arm64
+
 
       - name: Display the new structure
         run: ls -R ../lib-ext

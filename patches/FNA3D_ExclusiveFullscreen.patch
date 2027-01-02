@@ -1,17 +1,17 @@
-From 3936e0cd807728af40e8c2ea660e22c4912e4831 Mon Sep 17 00:00:00 2001
+From dc95c5c08798cf893f91ac4dbde5698bc1b1919c Mon Sep 17 00:00:00 2001
 From: Popax21 <popa21@popa21.at>
 Date: Sun, 29 Dec 2024 22:35:29 +0100
 Subject: [PATCH] Fix input latency by enabling use of exclusive
 
 ---
  src/FNA3D_Driver_D3D11.c | 271 ++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 266 insertions(+), 5 deletions(-)
+ 1 file changed, 267 insertions(+), 4 deletions(-)
 
 diff --git a/src/FNA3D_Driver_D3D11.c b/src/FNA3D_Driver_D3D11.c
-index 1001773..1eb19fb 100644
+index cf6e2bb..40e31ba 100644
 --- a/src/FNA3D_Driver_D3D11.c
 +++ b/src/FNA3D_Driver_D3D11.c
-@@ -51,6 +51,14 @@
+@@ -59,6 +59,14 @@
  
  #include <dxgi.h>
  
@@ -26,17 +26,17 @@ index 1001773..1eb19fb 100644
  #ifndef DXGI_PRESENT_ALLOW_TEARING
  #define DXGI_PRESENT_ALLOW_TEARING 0x00000200UL
  #endif /* DXGI_PRESENT_ALLOW_TEARING */
-@@ -197,6 +205,9 @@ typedef struct D3D11SwapchainData
- 	IDXGISwapChain *swapchain;
+@@ -206,6 +214,9 @@ typedef struct D3D11SwapchainData
  	ID3D11RenderTargetView *swapchainRTView;
  	void *windowHandle;
+ 	FNA3D_SurfaceFormat format;
 +	uint8_t isFullScreen;
 +	uint8_t inExclusiveFullScreen;
 +	uint8_t enterExclusiveFullScreenOnFocus;
  } D3D11SwapchainData;
  
  #define WINDOW_SWAPCHAIN_DATA "FNA3D_D3D11Swapchain"
-@@ -247,6 +258,7 @@ typedef struct D3D11Renderer /* Cast FNA3D_Renderer* to this! */
+@@ -252,6 +263,7 @@ typedef struct D3D11Renderer /* Cast FNA3D_Renderer* to this! */
  	D3D_FEATURE_LEVEL featureLevel;
  
  	/* Presentation */
@@ -44,7 +44,7 @@ index 1001773..1eb19fb 100644
  	uint8_t syncInterval;
  
  	/* Blend State */
-@@ -1014,6 +1026,16 @@ static void D3D11_INTERNAL_UpdateSwapchainRT(
+@@ -1022,6 +1034,16 @@ static void D3D11_INTERNAL_UpdateSwapchainRT(
  	D3D11SwapchainData *swapchainData,
  	DXGI_FORMAT format
  );
@@ -61,7 +61,7 @@ index 1001773..1eb19fb 100644
  
  static void D3D11_SetRenderTargets(
  	FNA3D_Renderer *driverData,
-@@ -1068,6 +1090,18 @@ static void D3D11_DestroyDevice(FNA3D_Device *device)
+@@ -1076,6 +1098,18 @@ static void D3D11_DestroyDevice(FNA3D_Device *device)
  	{
  		swapchainData = renderer->swapchainDatas[i];
  		ID3D11RenderTargetView_Release(swapchainData->swapchainRTView);
@@ -78,9 +78,9 @@ index 1001773..1eb19fb 100644
 +		}
 +
  		IDXGISwapChain_Release(swapchainData->swapchain);
- 		SDL_SetWindowData(
- 			(SDL_Window*) swapchainData->windowHandle,
-@@ -1466,11 +1500,20 @@ static void D3D11_SwapBuffers(
+ #if SDL_MAJOR_VERSION >= 3
+ 		SDL_ClearProperty(
+@@ -1481,11 +1515,20 @@ static void D3D11_SwapBuffers(
  	FNA3D_Rect *destinationRectangle,
  	void* overrideWindowHandle
  ) {
@@ -101,7 +101,7 @@ index 1001773..1eb19fb 100644
  
  	/* Only the faux-backbuffer supports presenting
  	 * specific regions given to Present().
-@@ -1558,6 +1601,27 @@ static void D3D11_SwapBuffers(
+@@ -1590,6 +1633,27 @@ static void D3D11_SwapBuffers(
  
  	SDL_LockMutex(renderer->ctxLock);
  
@@ -109,7 +109,7 @@ index 1001773..1eb19fb 100644
 +	if (swapchainData->enterExclusiveFullScreenOnFocus &&
 +		SDL_GetKeyboardFocus() == (SDL_Window*)overrideWindowHandle &&
 +		SDL_GetMouseFocus() == (SDL_Window*)overrideWindowHandle &&
-+		(SDL_GetWindowFlags((SDL_Window*)overrideWindowHandle) & SDL_WINDOW_SHOWN) &&
++		(!(SDL_GetWindowFlags((SDL_Window*)overrideWindowHandle) & SDL_WINDOW_HIDDEN)) &&
 +		!(SDL_GetWindowFlags((SDL_Window*)overrideWindowHandle) & SDL_WINDOW_MINIMIZED)	)
 +	{
 +		res = SDL_GetWindowFlags((SDL_Window*)overrideWindowHandle);
@@ -129,7 +129,7 @@ index 1001773..1eb19fb 100644
  	if (renderer->backbuffer->type == BACKBUFFER_TYPE_D3D11)
  	{
  		/* Resolve the faux-backbuffer if needed */
-@@ -1583,7 +1647,7 @@ static void D3D11_SwapBuffers(
+@@ -1615,7 +1679,7 @@ static void D3D11_SwapBuffers(
  	}
  
  	/* Present! */
@@ -138,7 +138,7 @@ index 1001773..1eb19fb 100644
  	{
  		presentFlags = DXGI_PRESENT_ALLOW_TEARING;
  	}
-@@ -1591,12 +1655,46 @@ static void D3D11_SwapBuffers(
+@@ -1623,12 +1687,47 @@ static void D3D11_SwapBuffers(
  	{
  		presentFlags = 0;
  	}
@@ -167,8 +167,9 @@ index 1001773..1eb19fb 100644
 +
 +			/* DXGI messes with our window when leaving, so counteract that */
 +			renderer->blockNestedPresentation = 1; /* We could reenter SwapBuffers because of window event handlers */
-+			SDL_SetWindowFullscreen((SDL_Window*)swapchainData->windowHandle, 0);
-+			SDL_SetWindowFullscreen((SDL_Window*)swapchainData->windowHandle, SDL_WINDOW_FULLSCREEN_DESKTOP);
++			SDL_SetWindowFullscreen((SDL_Window*)swapchainData->windowHandle, false);
++			SDL_SetWindowFullscreenMode((SDL_Window*)swapchainData->windowHandle, NULL);
++			SDL_SetWindowFullscreen((SDL_Window*)swapchainData->windowHandle, true);
 +			renderer->blockNestedPresentation = 0;
 +
 +			/* Resize so that Present doesn't fail */
@@ -186,17 +187,17 @@ index 1001773..1eb19fb 100644
  	/* Bind the faux-backbuffer now, in case DXGI unsets target state */
  	D3D11_SetRenderTargets(
  		(FNA3D_Renderer*) renderer,
-@@ -2644,6 +2742,9 @@ static void D3D11_INTERNAL_CreateSwapChain(
- 	swapchainData->swapchain = swapchain;
- 	swapchainData->windowHandle = windowHandle;
- 	swapchainData->swapchainRTView = NULL;
+@@ -2732,6 +2831,9 @@ static void D3D11_INTERNAL_CreateSwapChain(
+ #if SDL_MAJOR_VERSION >= 3
+ 	SDL_SetPointerProperty(SDL_GetWindowProperties(windowHandle), WINDOW_SWAPCHAIN_DATA, swapchainData);
+ #else
 +	swapchainData->isFullScreen = 0;
 +	swapchainData->inExclusiveFullScreen = 0;
 +	swapchainData->enterExclusiveFullScreenOnFocus = 0;
  	SDL_SetWindowData((SDL_Window*) windowHandle, WINDOW_SWAPCHAIN_DATA, swapchainData);
- 	if (renderer->swapchainDataCount >= renderer->swapchainDataCapacity)
- 	{
-@@ -2699,6 +2800,7 @@ static void D3D11_INTERNAL_CreateBackbuffer(
+ #endif
+ 	if (growSwapchains)
+@@ -2789,6 +2891,7 @@ static void D3D11_INTERNAL_CreateBackbuffer(
  	FNA3D_PresentationParameters *parameters
  ) {
  	uint8_t useFauxBackbuffer;
@@ -204,16 +205,15 @@ index 1001773..1eb19fb 100644
  	HRESULT res;
  	D3D11_TEXTURE2D_DESC colorBufferDesc;
  	D3D11_RENDER_TARGET_VIEW_DESC colorViewDesc;
-@@ -2740,18 +2842,38 @@ static void D3D11_INTERNAL_CreateBackbuffer(
- 				(SDL_Window*) parameters->deviceWindowHandle,
+@@ -2860,10 +2963,31 @@ static void D3D11_INTERNAL_CreateBackbuffer(
  				WINDOW_SWAPCHAIN_DATA
  			);
+ #endif
 +
 +			needsResize = 0;
  		}
  		else
  		{
--			/* Resize the swapchain to the new window size */
 -			ID3D11RenderTargetView_Release(swapchainData->swapchainRTView);
 +			/* Release the old swapchain RT */
 +			if (swapchainData->swapchainRTView != NULL)
@@ -235,18 +235,19 @@ index 1001773..1eb19fb 100644
 +		/* Resize the swapchain to the new window size */
 +		if (needsResize)
 +		{
- 			res = IDXGISwapChain_ResizeBuffers(
- 				swapchainData->swapchain,
- 				0,			/* keep # of buffers the same */
- 				0,			/* get width from window */
- 				0,			/* get height from window */
- 				DXGI_FORMAT_UNKNOWN,	/* keep the old format */
--				renderer->supportsTearing ? 2048 : 0 /* See INTERNAL_CreateSwapChain */
-+				renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0 /* See INTERNAL_CreateSwapChain */
- 			);
- 			ERROR_CHECK_RETURN("Could not resize swapchain",)
- 		}
-@@ -3046,6 +3168,139 @@ static void D3D11_INTERNAL_SetPresentationInterval(
+ 			if (swapchainData->format != parameters->backBufferFormat)
+ 			{
+ 				/* Surface format changed, recreate entirely */
+@@ -2904,7 +3028,7 @@ static void D3D11_INTERNAL_CreateBackbuffer(
+ 					0,			/* get width from window */
+ 					0,			/* get height from window */
+ 					DXGI_FORMAT_UNKNOWN,	/* keep the old format */
+-					renderer->supportsTearing ? 2048 : 0 /* See INTERNAL_CreateSwapChain */
++					renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0 /* See INTERNAL_CreateSwapChain */
+ 				);
+ 				ERROR_CHECK_RETURN("Could not resize swapchain",)
+ 			}
+@@ -3200,6 +3324,139 @@ static void D3D11_INTERNAL_SetPresentationInterval(
  	}
  }
  
@@ -386,7 +387,7 @@ index 1001773..1eb19fb 100644
  static void D3D11_ResetBackbuffer(
  	FNA3D_Renderer *driverData,
  	FNA3D_PresentationParameters *presentationParameters
-@@ -5275,6 +5530,12 @@ static FNA3D_Device* D3D11_CreateDevice(
+@@ -5488,6 +5745,12 @@ static FNA3D_Device* D3D11_CreateDevice(
  		? D3D_DRIVER_TYPE_WARP
  		: D3D_DRIVER_TYPE_UNKNOWN; /* Must be UNKNOWN if adapter is non-null according to spec */
  
@@ -400,5 +401,5 @@ index 1001773..1eb19fb 100644
  	renderer = (D3D11Renderer*) SDL_malloc(sizeof(D3D11Renderer));
  	SDL_memset(renderer, '\0', sizeof(D3D11Renderer));
 -- 
-2.47.0
+2.56.1
 

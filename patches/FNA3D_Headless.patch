@@ -1,7 +1,7 @@
-From 9c055b80e49ada949e2e58e4a5dd3965443f81e2 Mon Sep 17 00:00:00 2001
+From 0c4751fd96424e7392f2ff252b65a4a5e8e8f078 Mon Sep 17 00:00:00 2001
 From: psyGamer <psygamer21@gmail.com>
 Date: Sat, 4 Jan 2025 11:14:16 +0100
-Subject: [PATCH] Add Headless driver backend
+Subject: [PATCH 2/2] Add Headless driver backend
 
 ---
  CMakeLists.txt              |   3 +
@@ -12,48 +12,48 @@ Subject: [PATCH] Add Headless driver backend
  create mode 100644 src/FNA3D_Driver_Headless.c
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 21abbbc..daae620 100644
+index 16b87c5..ef379dd 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -40,6 +40,7 @@ endif()
+@@ -49,6 +49,7 @@ endif()
  
  # Defines
  add_definitions(
-+    -DFNA3D_DRIVER_HEADLESS
- 	-DFNA3D_DRIVER_VULKAN
++	-DFNA3D_DRIVER_HEADLESS
  	-DFNA3D_DRIVER_OPENGL
  )
-@@ -95,6 +96,7 @@ add_library(FNA3D
+ # SDL_GPU does not have a WASM backend, so don't enable it
+@@ -111,6 +112,7 @@ add_library(FNA3D
  	src/FNA3D_PipelineCache.h
  	# Source Files
  	src/FNA3D.c
 +	src/FNA3D_Driver_Headless.c
  	src/FNA3D_Driver_D3D11.c
  	src/FNA3D_Driver_OpenGL.c
- 	src/FNA3D_Driver_Vulkan.c
-@@ -108,6 +110,7 @@ add_library(mojoshader STATIC
+ 	src/FNA3D_Driver_SDL.c
+@@ -122,6 +124,7 @@ add_library(mojoshader STATIC
  	MojoShader/mojoshader.c
  	MojoShader/mojoshader_effects.c
  	MojoShader/mojoshader_common.c
 +	MojoShader/mojoshader_headless.c
  	MojoShader/mojoshader_d3d11.c
  	MojoShader/mojoshader_opengl.c
- 	MojoShader/mojoshader_vulkan.c
+ 	MojoShader/mojoshader_sdlgpu.c
 diff --git a/src/FNA3D.c b/src/FNA3D.c
-index 3dc31e7..06f9983 100644
+index b70bcbb..c539efc 100644
 --- a/src/FNA3D.c
 +++ b/src/FNA3D.c
-@@ -36,6 +36,9 @@
+@@ -40,6 +40,9 @@
  /* Drivers */
  
  static const FNA3D_Driver *drivers[] = {
 +#if FNA3D_DRIVER_HEADLESS
 +	&HeadlessDriver,
 +#endif
- #if FNA3D_DRIVER_D3D11
- 	&D3D11Driver,
+ #if FNA3D_DRIVER_SDL
+ 	&SDLGPUDriver,
  #endif
-@@ -153,6 +156,12 @@ uint32_t FNA3D_PrepareWindowAttributes(void)
+@@ -196,6 +199,12 @@ uint32_t FNA3D_PrepareWindowAttributes(void)
  				continue;
  			}
  		}
@@ -67,17 +67,17 @@ index 3dc31e7..06f9983 100644
  		{
  			break;
 diff --git a/src/FNA3D_Driver.h b/src/FNA3D_Driver.h
-index 6034316..e3febff 100644
+index 14e92cc..881cfbc 100644
 --- a/src/FNA3D_Driver.h
 +++ b/src/FNA3D_Driver.h
-@@ -825,6 +825,7 @@ typedef struct FNA3D_Driver
+@@ -829,6 +829,7 @@ typedef struct FNA3D_Driver
  	);
  } FNA3D_Driver;
  
 +FNA3D_SHAREDINTERNAL FNA3D_Driver HeadlessDriver;
- FNA3D_SHAREDINTERNAL FNA3D_Driver VulkanDriver;
  FNA3D_SHAREDINTERNAL FNA3D_Driver D3D11Driver;
  FNA3D_SHAREDINTERNAL FNA3D_Driver OpenGLDriver;
+ FNA3D_SHAREDINTERNAL FNA3D_Driver SDLGPUDriver;
 diff --git a/src/FNA3D_Driver_Headless.c b/src/FNA3D_Driver_Headless.c
 new file mode 100644
 index 0000000..8c3ca1a
@@ -155,32 +155,32 @@ index 0000000..8c3ca1a
 +
 +static uint8_t Headless_SupportsSRGBRenderTargets(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static uint8_t Headless_SupportsS3TC(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static uint8_t Headless_SupportsNoOverwrite(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static uint8_t Headless_SupportsHardwareInstancing(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static uint8_t Headless_SupportsDXT1(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static uint8_t Headless_SupportsBC7(FNA3D_Renderer *driverData)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static void Headless_SetViewport(
@@ -749,7 +749,7 @@ index 0000000..8c3ca1a
 +
 +static uint8_t Headless_PrepareWindowAttributes(uint32_t *flags)
 +{
-+	return SDL_TRUE;
++	return true;
 +}
 +
 +static void Headless_DestroyDevice(FNA3D_Device *device)
@@ -801,5 +801,5 @@ index 0000000..8c3ca1a
 +
 +/* vim: set noexpandtab shiftwidth=8 tabstop=8: */
 -- 
-2.47.0
+2.56.1
 

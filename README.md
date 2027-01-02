@@ -8,21 +8,13 @@ Some libraries have patches applied to them, to account for Everest-specific nee
 ### Open-Source Libraries
 These libraries are open source and are built in CI.
 
-- SDL2 `2.30.12`
-- FNA `24.01`
-- FNA3D `24.01` with patches
-- FAudio `24.01`
-- Theorafile [48d74af](https://github.com/FNA-XNA/Theorafile/tree/48d74afcbf838fe95ca56cec142efae07bb56f65)
-- MoltenVK `1.2.11`
-- Vulkan Loader `1.3.296`
-- Piton [1ff7c16](https://github.com/Popax21/Piton/tree/1ff7c16461d61d0178c69c0abed05b7f9e25d366)
-- FMOD_SDL [1f021ce](https://github.com/flibitijibibo/FMOD_SDL/tree/1f021ceb6cc13e3fe93e53e0f87d2673b24e54b7)
-- Steamworks.NET [`2024.8.0`](https://github.com/rlabrecque/Steamworks.NET/tree/2024.8.0)
+- SDL3 [`3.4.23-999ea7e`](https://github.com/libsdl-org/SDL/commit/999ea7e9f5a39e08c6b33f57c0a964bb01ab67b2)
+- FNA3D [`26.12-86e6472`](https://github.com/FNA-XNA/FNA3D/commit/86e6472a909664747c033f94575da96fd97a6a48) with patches
+- FAudio [`26.12`](https://github.com/FNA-XNA/FAudio/commit/fc207d37223bc93d8e00e0db6f679b289d08e8e3)
+- Theorafile [`70fef0f`](https://github.com/FNA-XNA/Theorafile/commit/70fef0f8f38727da61039a23c7003f481f583e1c)
+- Piton [`1ff7c16`](https://github.com/Popax21/Piton/tree/1ff7c16461d61d0178c69c0abed05b7f9e25d366)
 
 ### Closed-Source Libraries
-These libraries are closed source and cannot be _built_ in CI.  
-Some are not accessible without an account, and therefore need to be vendored as a binary blob.
+These libraries are closed source and cannot be built in CI.  
 
 - DiscordGameSDK `3.2.1` (downloaded: https://dl-game-sdk.discordapp.net/3.2.1/discord_game_sdk.zip)
-- FMOD Engine `1.10.14` (binary and headers) (vendored: [Download (Requires account)](https://www.fmod.com/download#fmodengine), [License](https://github.com/EverestAPI/Everest-libs/blob/main/binaries/fmod/EULA-FMOD.txt))
-- Steamworks SDK `1.60` (with Steamworks.NET `2024.8.0`) (vendored: [Download (Official, Requires account)](https://partner.steamgames.com/downloads/list), [Download (via Steamworks.NET)](https://github.com/rlabrecque/Steamworks.NET/releases/tag/2024.8.0))

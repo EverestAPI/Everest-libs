@@ -1,24 +1,30 @@
-# Latest LTS as of August 1st 2026
-windows-x86:
-  version: 10.0.10
-  download: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.10/dotnet-runtime-10.0.10-win-x86.zip
-  download-sha512: 0921b3f6b4445e39a069d4b6ef7a22648bc4313ad2ad84d6d956b9b9f2034305834270350c8a0b9133ea02c67721947f912b47c409f04f5fefd9641a6e68bf47
-  download-format: zip
-
+# Latest LTS as of December 31st 2026
 windows-x86_64:
-  version: 10.0.10
-  download: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.10/dotnet-runtime-10.0.10-win-x64.zip
-  download-sha512: 2161dfa1cf027cdc074de7195b5f206b17ebd829ae415b9e7c9ee5f06d3952b6583030022dbe0d6e9221b5c577c411d7cd5322241f6d2299d9c886641215699b
+  version: 10.0.405
+  download: https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip
+  download-sha512: 0f6f74b00a3a610520f722ae54ef00fdd5039df797eae23f42ed705a0d7d156759ca4aedbf888f5039d60d75e9a547e330e03e3f73a567a06c519fb09237c282
   download-format: zip
 
 linux-x86_64:
-  version: 10.0.10
-  download: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.10/dotnet-runtime-10.0.10-linux-x64.tar.gz
-  download-sha512: 74b2b41ee177fe72da02741d5ba30e8a3c5ead44151d7a72a04ed81a0a933e827f5f8cfcc048ba4e8de5aeb7651953761b7586277d0bcce2e01323ca29ccb813
+  version: 10.0.405
+  download: https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz
+  download-sha512: 04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5
+  download-format: targz
+
+linux-aarch64:
+  version: 10.0.405
+  download: https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz
+  download-sha512: edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
   download-format: targz
 
 macos-x86_64:
-  version: 10.0.10
-  download: https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.10/dotnet-runtime-10.0.10-osx-x64.tar.gz
-  download-sha512: 4269fde5d17bee092f47fb63387c0bb1ab58b21d4af8eb0ead118b51d677fc7dada9b8f46cf3d1e25449c07f7e0350938cd741e882ed43bf6ab1541dccd489da
+  version: 10.0.405
+  download: https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-x64.tar.gz
+  download-sha512: 7bfabbb3225bf94932bbc22e2bd736b4198c4411845de25e0f20c890acc018d3748932e243110a378d328e4fef46869e484d74078b180fbf596f5ded22db77e5
+  download-format: targz
+
+macos-aarch64:
+  version: 10.0.405
+  download: https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-osx-arm64.tar.gz
+  download-sha512: 4930fde3d05c805ea811953d18fdad639dc5b06d865a24a5cbfa19552ec136b5cd30795d73c9cac5df4ec7e3f8c9236df154d2edb3ee3adbee0156f674cf4543
   download-format: targz
